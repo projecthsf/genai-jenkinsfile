@@ -37,6 +37,65 @@ public class JenkinsfilePluginTest extends BasePlatformTestCase {
         assertEmpty(errors);
     }
 
+    /** Ordinary named blocks are still parsed into one JfBlock each, with their names intact. */
+    public void testDeclarativeBlocksUnaffected() {
+        PsiFile file = myFixture.configureByText("Jenkinsfile", PIPELINE);
+        assertEmpty(PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class));
+        Collection<String> names = new java.util.ArrayList<>();
+        for (io.genai.jenkins.psi.JfBlock block : PsiTreeUtil.findChildrenOfType(file, io.genai.jenkins.psi.JfBlock.class)) {
+            names.add(JfPsi.name(block));
+        }
+        assertContainsElements(names, "pipeline", "stages", "stage", "steps", "post", "always");
+        assertEquals("every brace in the pipeline belongs to a named block", 6, names.size());
+    }
+
+    /** A Groovy closure assigned with def — parameter arrow, inner if block and returns — parses cleanly. */
+    public void testClosureAssignmentParses() {
+        PsiFile file = myFixture.configureByText("Jenkinsfile",
+                "def tailLog = { String path ->\n" +
+                "    if (!fileExists(path)) {\n" +
+                "        return 'missing'\n" +
+                "    }\n" +
+                "    return 'ok'\n" +
+                "}\n");
+        assertEmpty(PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class));
+        boolean ifBlock = PsiTreeUtil.findChildrenOfType(file, io.genai.jenkins.psi.JfBlock.class).stream()
+                .anyMatch(block -> "if".equals(JfPsi.name(block)));
+        assertTrue("the if block inside the closure should be parsed", ifBlock);
+    }
+
+    /** Issue #2: closures created inside a for loop and stored in a map must parse cleanly. */
+    public void testForLoopClosureInMapParses() {
+        PsiFile file = myFixture.configureByText("Jenkinsfile",
+                "def nxAgentBranches(int count, String podTemplateLabel) {\n" +
+                "  def branches = [:]\n" +
+                "  for (int i = 1; i <= count; i++) {\n" +
+                "    int agentNo = i /* fresh variable per iteration, so each closure captures its own number */\n" +
+                "    branches[\"NX Agent ${agentNo}\".toString()] = { runNxAgent(agentNo, podTemplateLabel) }\n" +
+                "  }\n" +
+                "  return branches\n" +
+                "}\n");
+        assertEmpty(PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class));
+    }
+
+    /** Closures in argument position (maps, method calls) must parse cleanly too. */
+    public void testClosureAsArgumentParses() {
+        PsiFile file = myFixture.configureByText("Jenkinsfile",
+                "pipeline {\n  stages { stage('x') { steps {\n" +
+                "    foo(delegate: { String s -> s })\n" +
+                "    list.each({ item -> echo item })\n" +
+                "    def m = [a: { 1 }, b: { 2 }]\n" +
+                "  } } }\n}\n");
+        assertEmpty(PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class));
+    }
+
+    /** An unclosed closure must still be reported, not silently swallowed by the new rule. */
+    public void testUnmatchedClosureStillReportsError() {
+        PsiFile file = myFixture.configureByText("Jenkinsfile", "def f = {\n  echo 'x'\n");
+        Collection<PsiErrorElement> errors = PsiTreeUtil.findChildrenOfType(file, PsiErrorElement.class);
+        assertFalse("an unclosed closure must still be reported", errors.isEmpty());
+    }
+
     /** Named args, operators and punctuation must parse without errors. */
     public void testNamedArgsAndOperatorsParse() {
         PsiFile file = myFixture.configureByText("Jenkinsfile",
@@ -117,6 +176,31 @@ public class JenkinsfilePluginTest extends BasePlatformTestCase {
         }
         assertTrue("block folds to {…}", blockPlaceholder);
         assertTrue("triple string folds to \"\"\"…\"\"\"", stringPlaceholder);
+    }
+
+    /** A closure inside a block must not shorten that block's fold range: its own '}' is used. */
+    public void testFoldingUsesBlockOwnClosingBraceWithClosure() {
+        myFixture.configureByText("Jenkinsfile",
+                "pipeline {\n  stages {\n    stage('x') {\n      steps {\n" +
+                "        def f = {\n          if (fileExists('x')) { echo 'b' }\n          echo 'a'\n        }\n" +
+                "        sh 'x'\n      }\n    }\n  }\n}\n");
+        io.genai.jenkins.psi.JfBlock steps = PsiTreeUtil.findChildrenOfType(myFixture.getFile(), io.genai.jenkins.psi.JfBlock.class)
+                .stream().filter(block -> "steps".equals(JfPsi.name(block))).findFirst().orElse(null);
+        assertNotNull(steps);
+        int open = JfPsi.openBraceOffset(steps);
+        // The block's own closing brace is its last character; this must not depend on the
+        // helper under test, or a regression in builder + helper would stay invisible.
+        int blockEnd = steps.getTextRange().getEndOffset();
+        assertEquals("closeBraceEndOffset must use the block's own '}'",
+                blockEnd, JfPsi.closeBraceEndOffset(steps));
+        JenkinsfileFoldingBuilder builder = new JenkinsfileFoldingBuilder();
+        com.intellij.lang.folding.FoldingDescriptor[] regions =
+                builder.buildFoldRegions(myFixture.getFile(), myFixture.getEditor().getDocument(), false);
+        boolean found = false;
+        for (com.intellij.lang.folding.FoldingDescriptor d : regions) {
+            if (d.getRange().getStartOffset() == open && d.getRange().getEndOffset() == blockEnd) found = true;
+        }
+        assertTrue("steps fold region must end at steps' own closing brace", found);
     }
 
     /** Breadcrumbs label each block by name + first string arg, so stages are distinguishable. */

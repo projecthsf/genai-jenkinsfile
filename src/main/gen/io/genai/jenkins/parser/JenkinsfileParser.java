@@ -36,7 +36,7 @@ public class JenkinsfileParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
-  // LPAREN (atom | args) * RPAREN
+  // LPAREN (atom | args | closure) * RPAREN
   public static boolean args(PsiBuilder builder_, int level_) {
     if (!recursion_guard_(builder_, level_, "args")) return false;
     if (!nextTokenIs(builder_, LPAREN)) return false;
@@ -49,7 +49,7 @@ public class JenkinsfileParser implements PsiParser, LightPsiParser {
     return result_;
   }
 
-  // (atom | args) *
+  // (atom | args | closure) *
   private static boolean args_1(PsiBuilder builder_, int level_) {
     if (!recursion_guard_(builder_, level_, "args_1")) return false;
     while (true) {
@@ -60,12 +60,13 @@ public class JenkinsfileParser implements PsiParser, LightPsiParser {
     return true;
   }
 
-  // atom | args
+  // atom | args | closure
   private static boolean args_1_0(PsiBuilder builder_, int level_) {
     if (!recursion_guard_(builder_, level_, "args_1_0")) return false;
     boolean result_;
     result_ = atom(builder_, level_ + 1);
     if (!result_) result_ = args(builder_, level_ + 1);
+    if (!result_) result_ = closure(builder_, level_ + 1);
     return result_;
   }
 
@@ -129,11 +130,37 @@ public class JenkinsfileParser implements PsiParser, LightPsiParser {
   }
 
   /* ********************************************************** */
-  // block | atom | args
+  // LBRACE item * RBRACE
+  static boolean closure(PsiBuilder builder_, int level_) {
+    if (!recursion_guard_(builder_, level_, "closure")) return false;
+    if (!nextTokenIs(builder_, LBRACE)) return false;
+    boolean result_;
+    Marker marker_ = enter_section_(builder_);
+    result_ = consumeToken(builder_, LBRACE);
+    result_ = result_ && closure_1(builder_, level_ + 1);
+    result_ = result_ && consumeToken(builder_, RBRACE);
+    exit_section_(builder_, marker_, null, result_);
+    return result_;
+  }
+
+  // item *
+  private static boolean closure_1(PsiBuilder builder_, int level_) {
+    if (!recursion_guard_(builder_, level_, "closure_1")) return false;
+    while (true) {
+      int pos_ = current_position_(builder_);
+      if (!item(builder_, level_ + 1)) break;
+      if (!empty_element_parsed_guard_(builder_, "closure_1", pos_)) break;
+    }
+    return true;
+  }
+
+  /* ********************************************************** */
+  // block | closure | atom | args
   static boolean item(PsiBuilder builder_, int level_) {
     if (!recursion_guard_(builder_, level_, "item")) return false;
     boolean result_;
     result_ = block(builder_, level_ + 1);
+    if (!result_) result_ = closure(builder_, level_ + 1);
     if (!result_) result_ = atom(builder_, level_ + 1);
     if (!result_) result_ = args(builder_, level_ + 1);
     return result_;

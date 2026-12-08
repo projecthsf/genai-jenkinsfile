@@ -2,6 +2,7 @@ package io.genai.jenkins;
 
 import com.intellij.lang.ASTNode;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.tree.TokenSet;
 import com.intellij.psi.util.PsiTreeUtil;
 import io.genai.jenkins.psi.JenkinsfileTypes;
@@ -60,8 +61,20 @@ public final class JfPsi {
     }
 
     public static int closeBraceEndOffset(JfBlock block) {
-        ASTNode n = block.getNode().findChildByType(JenkinsfileTypes.RBRACE);
+        ASTNode n = lastChildOfType(block.getNode(), JenkinsfileTypes.RBRACE);
         return n != null ? n.getTextRange().getEndOffset() : -1;
+    }
+
+    /**
+     * Last direct child of type {@code type}, or null. Braces of a Groovy closure are direct
+     * children of the enclosing block, so the block's own closing brace is the LAST RBRACE.
+     */
+    public static @Nullable ASTNode lastChildOfType(@Nullable ASTNode scope, IElementType type) {
+        if (scope == null) return null;
+        for (ASTNode child = scope.getLastChildNode(); child != null; child = child.getTreePrev()) {
+            if (child.getElementType() == type) return child;
+        }
+        return null;
     }
 
     /** Innermost block containing {@code at} (self included), or null. */

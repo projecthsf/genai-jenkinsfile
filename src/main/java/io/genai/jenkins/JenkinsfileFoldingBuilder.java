@@ -31,7 +31,7 @@ public final class JenkinsfileFoldingBuilder extends FoldingBuilderEx implements
         // Block bodies: from '{' to '}'.
         for (JfBlock block : PsiTreeUtil.findChildrenOfType(root, JfBlock.class)) {
             ASTNode lbrace = block.getNode().findChildByType(JenkinsfileTypes.LBRACE);
-            ASTNode rbrace = block.getNode().findChildByType(JenkinsfileTypes.RBRACE);
+            ASTNode rbrace = JfPsi.lastChildOfType(block.getNode(), JenkinsfileTypes.RBRACE);
             if (lbrace == null || rbrace == null) continue;
             addIfMultiline(regions, block.getNode(),
                     new TextRange(lbrace.getStartOffset(), rbrace.getTextRange().getEndOffset()), document);

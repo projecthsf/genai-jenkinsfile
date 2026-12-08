@@ -30,7 +30,7 @@ class JenkinsfileInlayProvider : InlayHintsProvider {
             if (node.elementType !== JenkinsfileTypes.BLOCK) return
 
             val open = node.findChildByType(JenkinsfileTypes.LBRACE) ?: return
-            val close = node.findChildByType(JenkinsfileTypes.RBRACE) ?: return
+            val close = JfPsi.lastChildOfType(node, JenkinsfileTypes.RBRACE) ?: return
 
             val doc = editor.document
             if (doc.getLineNumber(open.startOffset) == doc.getLineNumber(close.startOffset)) return  // single line
